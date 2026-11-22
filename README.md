@@ -8,13 +8,13 @@
 
 ## 설치
 
-과정 프로젝트의 `skills/` 아래에 폴더를 복사하고, `agent_settings.yaml`의 `SLACK_AGENT_EXTENSIONS`에 `skills`가 있는지 확인한 뒤 Slack 스레드에서 `리로드`를 입력합니다.
+과정 프로젝트의 `skills/` 아래에 폴더를 복사하고, `agent_settings.yaml`의 `extensions`에 `skills`가 있는지 확인한 뒤 Slack 스레드에서 `리로드`를 입력합니다.
 
 ```bash
 cp -r coco_guide <과정 프로젝트>/skills/
 ```
 
-프로필을 지정한 봇(`AGENT_PROFILE`)은 프로필 폴더의 스킬을 사용하므로 이 스킬이 연결되지 않습니다.
+프로필을 지정한 봇(`profile`)은 프로필 폴더의 스킬을 사용하므로 이 스킬이 연결되지 않습니다.
 
 ## 검사
 
