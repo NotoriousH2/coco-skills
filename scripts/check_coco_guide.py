@@ -59,7 +59,9 @@ def main(project):
     section = body.split("## agent_settings.yaml 항목", 1)[1].split("\n## ", 1)[0]
     names = set(re.findall(r"^\| `([^`]+)`", section, re.M))
     names |= set(re.findall(r"^\| `[^`]+`, `([^`]+)`", section, re.M))
-    for name in sorted(names):
+    # '(Deep 판)'으로 표시한 항목은 deep-agents 브랜치에만 있으므로 없어도 됩니다.
+    optional = set(re.findall(r"^\| `([^`]+)` \| \(Deep 판\)", section, re.M))
+    for name in sorted(names - optional):
         if not has_setting(settings, name):
             errors.append(f"agent_settings.yaml에 없는 항목: {name}")
     missing = set(settings) - {name.split(".")[0] for name in names}
@@ -71,8 +73,11 @@ def main(project):
     if "agent.json" in body:
         errors.append("이전 형식의 프로필 파일: agent.json")
 
-    commands = constant_sets(project / "agent_lib/slack_commands.py", {"RELOAD_COMMANDS", "MODEL_COMMANDS"})
-    for name in ("RELOAD_COMMANDS", "MODEL_COMMANDS"):
+    command_names = ("RELOAD_COMMANDS", "MODEL_COMMANDS", "STOP_COMMANDS")
+    commands = constant_sets(project / "agent_lib/slack_commands.py", set(command_names))
+    for name in command_names:
+        if name not in commands:
+            errors.append(f"slack_commands.py에 없는 명령 목록: {name}")
         for command in commands.get(name, set()) - {"model"}:
             if f"`{command}" not in body:
                 errors.append(f"스킬에 없는 스레드 명령: {command}")
@@ -81,8 +86,25 @@ def main(project):
         if f'"{command}"' not in handler:
             errors.append(f"봇 코드에 없는 명령: {command}")
 
+    schedule_path = project / "agent_lib/slack_schedule.py"
+    if not schedule_path.is_file():
+        errors.append("프로젝트에 없는 경로: agent_lib/slack_schedule.py")
+    else:
+        schedule = schedule_path.read_text(encoding="utf-8")
+        for name in ("schedule_task", "list_scheduled_tasks", "cancel_scheduled_task"):
+            if f"def {name}(" not in schedule:
+                errors.append(f"slack_schedule.py에 없는 예약 도구: {name}")
+            elif f"`{name}`" not in body:
+                errors.append(f"스킬에 없는 예약 도구: {name}")
+        jobs_path = re.search(r'JOBS_PATH = PROJECT_DIR / "([^"]+)"', schedule)
+        if not jobs_path or f"`{jobs_path.group(1)}`" not in body:
+            errors.append("스킬의 예약 파일 경로가 slack_schedule.py의 JOBS_PATH와 다릅니다.")
+    manifest = yaml.safe_load((project / "slack_manifest.json").read_text(encoding="utf-8"))
+    if not manifest["settings"].get("interactivity", {}).get("is_enabled"):
+        errors.append("slack_manifest.json에서 Interactivity가 꺼져 있습니다.")
+
     for path in ("agent_settings.yaml", "system_prompt.md", "mcp_servers.json", "slack_setup.md", "slack_app.py",
-                 "tools.py", "skills", "profiles"):
+                 "tools.py", "skills", "profiles", "agent_lib/slack_approval.py"):
         if not (project / path).exists():
             errors.append(f"프로젝트에 없는 경로: {path}")
     servers = yaml.safe_load((project / "mcp_servers.json").read_text(encoding="utf-8"))["mcpServers"]
