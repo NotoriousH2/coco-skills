@@ -99,6 +99,19 @@ def main(project):
         jobs_path = re.search(r'JOBS_PATH = PROJECT_DIR / "([^"]+)"', schedule)
         if not jobs_path or f"`{jobs_path.group(1)}`" not in body:
             errors.append("스킬의 예약 파일 경로가 slack_schedule.py의 JOBS_PATH와 다릅니다.")
+    features = (settings.get("slack") or {}).get("features") or []  # 없으면 위의 항목 검사가 알립니다.
+    for name in [*features, "example"]:
+        if not (project / f"agent_lib/slack_{name}.py").is_file():
+            errors.append(f"프로젝트에 없는 Slack 기능: agent_lib/slack_{name}.py")
+        elif f"`{name}`" not in body:
+            errors.append(f"스킬에 없는 Slack 기능: {name}")
+    trace_path = project / "agent_lib/slack_trace.py"
+    if trace_path.is_file():
+        for command in constant_sets(trace_path, {"TRACE_COMMANDS"}).get("TRACE_COMMANDS", set()):
+            if f"`{command}`" not in body:
+                errors.append(f"스킬에 없는 스레드 명령: {command}")
+    if "scripts/check_slack_feature.py" not in body or not (project / "scripts/check_slack_feature.py").is_file():
+        errors.append("Slack 기능 검사기 scripts/check_slack_feature.py의 안내나 파일이 없습니다.")
     manifest = yaml.safe_load((project / "slack_manifest.json").read_text(encoding="utf-8"))
     if not manifest["settings"].get("interactivity", {}).get("is_enabled"):
         errors.append("slack_manifest.json에서 Interactivity가 꺼져 있습니다.")

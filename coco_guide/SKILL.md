@@ -1,6 +1,6 @@
 ---
 name: coco-guide
-description: coco 봇 자신의 설정, 스레드 명령, 리로드 범위와 연결 문제를 묻는 질문에 답할 때 사용합니다. 모델, MCP 서버, 스킬, 확장, 시스템 프롬프트, 프로필의 현재 값 확인과 변경 방법, 실행 중 메시지와 중지, 명령 확인 버튼, 예약 작업, 발화자 표시 안내를 포함합니다.
+description: coco 봇 자신의 설정, 스레드 명령, 리로드 범위와 연결 문제를 묻는 질문에 답할 때 사용합니다. 모델, MCP 서버, 스킬, 확장, 시스템 프롬프트, 프로필의 현재 값 확인과 변경 방법, 실행 중 메시지와 중지, 명령 확인 버튼, 예약 작업, 발화자 표시, `기록` 명령, Slack 기능을 켜고 새로 만드는 방법 안내를 포함합니다.
 metadata:
   type: prompt-bundle
   version: "1.0"
@@ -32,6 +32,9 @@ metadata:
 | `outputs/slack_mcp_server.log` | 봇이 실행한 Slack MCP 서버의 로그 |
 | `outputs/slack_jobs.json` | 예약 작업 목록. 직접 고치지 않고 대화로 등록하고 취소합니다 |
 | `agent_lib/slack_approval.py` | 명령 확인의 차단과 확인 패턴 |
+| `agent_lib/slack_<이름>.py` | `slack.features`로 켜는 Slack 기능 파일 하나 |
+| `agent_lib/slack_example.py` | 새 Slack 기능을 만들 때 복사하는 예시 |
+| `scripts/check_slack_feature.py` | Slack 기능 파일의 형식과 동작 확인 |
 
 ## agent_settings.yaml 항목
 
@@ -51,8 +54,9 @@ metadata:
 | `engine` | (Deep 판) 에이전트 구성: `basic`(create_agent) 또는 `deep`(create_deep_agent) |
 | `backend` | (Deep 판) Deep Agent의 파일 백엔드: `filesystem`(파일 도구) 또는 `local_shell`(파일 도구와 `execute` 명령 실행) |
 | `slack.default_channel_id` | Slack MCP 도구의 기본 채널. 비어 있으면 Slack 도구가 DRY-RUN 응답을 반환합니다 |
+| `slack.features` | 켤 Slack 기능: `trace`(`기록` 명령), `approval`(명령 확인), `schedule`(예약 작업), `example`(예시). 항목이 없으면 `trace`, `approval`, `schedule`을 켭니다 |
 
-프로필 폴더의 `agent_settings.yaml`과 `.env`에 적은 항목은 루트의 같은 항목을 덮어쓰고, 적지 않은 항목은 루트 값을 사용합니다. `connections`는 플랫폼 단위로 합칩니다. `extensions`, `mcp_servers`, `engine`, `backend`는 물려받지 않고 프로필 폴더의 값만 사용합니다.
+프로필 폴더의 `agent_settings.yaml`과 `.env`에 적은 항목은 루트의 같은 항목을 덮어쓰고, 적지 않은 항목은 루트 값을 사용합니다. `connections`는 플랫폼 단위로 합칩니다. `extensions`, `mcp_servers`, `engine`, `backend`는 물려받지 않고 프로필 폴더의 값만 사용합니다. 프로필에 `slack`을 적으면 `slack` 묶음 전체를 프로필 값으로 바꾸므로 `default_channel_id`와 `features`를 함께 적습니다.
 
 ## 스레드 명령
 
@@ -63,7 +67,8 @@ metadata:
 | `모델` | 현재 모델을 표시합니다 |
 | `모델 <모델명>`, `모델 <플랫폼> [모델명]` | 서버의 모델 목록을 확인한 뒤 실행 중인 설정 파일(루트 또는 프로필)의 `model` 항목에 저장하고 리로드합니다 |
 | `출력모드 1/2/3` | 이 스레드의 표시 방식을 `final`, `compact`, `verbose`로 바꿉니다 |
-| `도움말` | 명령 목록을 표시합니다 |
+| `기록`, `trace` | 이 스레드의 직전 실행에서 모델 호출과 도구 실행의 순서, 시간, 토큰 수와 도구 인자를 표시합니다. `trace` 기능이 켜져 있을 때 사용합니다 |
+| `도움말` | 명령 목록을 표시합니다. 켜진 Slack 기능이 추가한 명령도 함께 표시합니다 |
 
 봇을 실행한 터미널에서는 `R`과 Enter로 리로드하고 `Ctrl+C`로 종료합니다.
 
@@ -74,11 +79,24 @@ metadata:
 | 실행 중 메시지 | 봇이 답하는 동안 같은 스레드에 보낸 메시지에 👀를 달고, 다음 모델 호출에 `[작업 중에 받은 추가 메시지]`로 추가합니다. 답을 마친 뒤에 도착한 메시지는 이어서 처리합니다 |
 | 발화자 표시 | 메시지 앞에 `[표시 이름 <@사용자 ID>]`를 붙여 전달합니다. 사람들이 대화하던 스레드 중간에서 처음 멘션되면 앞선 메시지를 최대 30개 읽습니다 |
 | 명령 확인 | 셸 명령을 `agent_lib/slack_approval.py`의 패턴으로 나눕니다. `rm -rf /`, `mkfs`, `shutdown` 같은 명령은 묻지 않고 거부하고, `rm`, `mv`, `sudo`, `pip install`, `git push` 같은 명령은 [허용] [거부] 버튼을 표시합니다 |
+| 기록 | 모델 호출과 도구 실행을 감싸는 미들웨어가 스레드마다 마지막 실행만 메모리에 남깁니다. 봇을 다시 시작하면 지워집니다 |
 | 예약 작업 | `2026-12-01 09:00`(한 번), `매일 09:00`, `매주 월 09:00` 형식으로 예약합니다. 예약 시각에 새 대화로 실행하고 결과를 예약을 요청한 스레드에 올립니다 |
 
 - 확인 버튼은 명령을 요청한 사람만 누를 수 있고, 2분 안에 응답하지 않으면 거부합니다. 예약 작업에서는 묻지 않고 거부합니다. Deep 판의 `execute`와 서브에이전트(`task`)가 실행하는 명령도 같은 기준으로 확인합니다.
 - 예약 시각은 봇을 실행하는 PC의 현지 시각이며, 봇이 실행 중일 때 1분마다 확인합니다. 보고할 내용이 없으면 게시하지 않습니다. 예약 작업 안에서는 새 예약을 만들지 않습니다.
 - 패턴 목록은 흔한 실수를 막는 장치이며 보안 경계가 아닙니다.
+- 실행 중 메시지와 발화자 표시는 항상 동작합니다. 기록, 명령 확인과 예약 작업은 `slack.features`로 켜고 끕니다. `approval`을 빼면 셸 명령을 확인 없이 실행하며 봇 시작 시 터미널에 경고가 표시됩니다.
+
+## Slack 기능 만들기
+
+새 기능을 만들고 싶다는 질문에는 `slack_setup.md`의 5-6절을 읽고 다음 순서를 안내합니다. 파일을 대신 만들지 않습니다.
+
+1. `agent_lib/slack_example.py`를 `agent_lib/slack_<새 이름>.py`로 복사합니다.
+2. `register(bot)`가 반환하는 사전에서 `tools`, `middleware`, `commands`, `buttons`, `background` 중 필요한 항목만 남깁니다.
+3. `python scripts/check_slack_feature.py <새 이름>`으로 확인합니다.
+4. `slack.features`에 이름을 추가하고 봇을 재시작합니다.
+
+노트북에서도 쓰는 도구와 미들웨어는 `extensions`의 확장 모듈로 만들고, Slack 명령, 버튼, 봇이 켜져 있는 동안 도는 작업이 필요할 때 Slack 기능으로 만듭니다.
 
 ## 변경 사항의 반영
 
@@ -87,7 +105,7 @@ metadata:
 | 대화 모델 | `모델` 명령. `model.options`는 설정 파일을 고친 뒤 `리로드` |
 | `vision_model` | 다음 이미지 분석부터 적용 |
 | `system_prompt.md`, 스킬 추가와 수정, `extensions`, `tools.py`, 확장 모듈 코드 | `리로드` |
-| `mcp_servers`, `mcp_servers.json`, `profile`, `.env`의 키와 토큰, `slack_app.py`, `agent_lib/slack_approval.py`의 패턴 | 봇 재시작: `Ctrl+C` 후 `python slack_app.py` |
+| `mcp_servers`, `mcp_servers.json`, `profile`, `.env`의 키와 토큰, `slack_app.py`, `slack.features`, `agent_lib/slack_<이름>.py`(명령 확인 패턴 포함) | 봇 재시작: `Ctrl+C` 후 `python slack_app.py` |
 | `slack.default_channel_id` | Slack MCP 서버 재시작. 봇이 서버를 실행했다면 봇 재시작 |
 
 대화 기록, 저장된 사용자 메모리와 예약 작업은 리로드와 재시작 뒤에도 유지됩니다.
@@ -99,6 +117,7 @@ metadata:
 - 스킬: `list_files`로 `skills` 폴더를 조회합니다.
 - 확장과 프로필: `extensions`와 `profile`을 읽습니다. 프로필을 지정하면 프로필 폴더의 `extensions`와 `mcp_servers`를 사용합니다.
 - 예약 작업: `list_scheduled_tasks`로 이 채널의 예약을 조회합니다.
+- Slack 기능: `slack.features`를 읽습니다. 항목이 없으면 기본값(`trace`, `approval`, `schedule`)입니다. 실제로 연결된 기능은 봇 시작 시 터미널의 `Slack 기능 연결:` 줄로 확인합니다.
 
 ## 연결 문제
 
@@ -113,6 +132,8 @@ metadata:
 | 확인 버튼을 눌러도 반응 없음 | Slack 앱의 Interactivity & Shortcuts에서 Interactivity 켜기. 이전 매니페스트로 만든 앱은 꺼져 있습니다 |
 | 실행 중 메시지에 👀가 달리지 않음 | `reactions:write` 권한과 앱 재설치 |
 | 발화자가 이름 대신 ID로 표시됨 | `users:read` 권한과 앱 재설치 |
+| 봇이 시작하지 않고 `agent_lib/slack_<이름>.py가 없습니다` 오류 | `slack.features`의 이름 철자 |
+| `기록`이 명령으로 처리되지 않고 답변됨 | `slack.features`에 `trace`가 있는지와 봇 재시작 |
 | 예약 작업이 실행되지 않음 | 예약 시각에 봇이 실행 중이었는지, 봇을 실행하는 PC의 시각, `list_scheduled_tasks`의 다음 실행 시각 |
 
 그 밖의 증상은 `slack_setup.md`의 연결 확인 절을 읽고 안내합니다.
